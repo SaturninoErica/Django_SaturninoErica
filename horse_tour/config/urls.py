@@ -5,6 +5,8 @@ from drf_spectacular.views import (
     SpectacularSwaggerView,
 )
 
+handler500 = "config.handlers.server_error"
+
 
 urlpatterns = [
     path("admin/", admin.site.urls),

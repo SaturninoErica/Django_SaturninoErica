@@ -2,14 +2,35 @@ from datetime import timedelta
 
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
-from django.urls import reverse
+from django.test import Client, override_settings
+from django.urls import path, reverse
 from django.utils import timezone
 from rest_framework.test import APITestCase
+from rest_framework.views import APIView
 
+from config.handlers import server_error
+from .exceptions import BadGatewayError
 from .models import Booking, Review, Tour, TourCategory, TouristProfile
 
 
 User = get_user_model()
+
+
+def raise_unexpected_error(request):
+    raise RuntimeError("This test exception must not be exposed.")
+
+
+handler500 = server_error
+
+class BadGatewayTestView(APIView):
+    def get(self, request):
+        raise BadGatewayError()
+
+
+urlpatterns = [
+    path("test-error/", raise_unexpected_error),
+    path("test-bad-gateway/", BadGatewayTestView.as_view()),
+]
 
 
 class HorseTourApiTests(APITestCase):
@@ -42,6 +63,64 @@ class HorseTourApiTests(APITestCase):
 
         self.assertEqual(schema.status_code, 200)
         self.assertEqual(docs.status_code, 200)
+
+    def test_tour_list_returns_existing_tours(self):
+        response = self.client.get(reverse("tour-list"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data), 1)
+        self.assertEqual(response.data[0]["id"], self.tour.pk)
+        self.assertEqual(response.data[0]["title"], self.tour.title)
+
+    def test_tour_detail_returns_selected_tour(self):
+        response = self.client.get(
+            reverse("tour-detail", args=[self.tour.pk])
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["id"], self.tour.pk)
+        self.assertEqual(response.data["categories"], [self.category.pk])
+
+    def test_tour_detail_returns_404_for_missing_tour(self):
+        response = self.client.get(reverse("tour-detail", args=[99999]))
+
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.data["detail"].code, "not_found")
+
+    def test_unmatched_api_route_returns_404(self):
+        response = self.client.get("/api/not-a-route/")
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_bad_gateway_error_returns_json_502(self):
+        with override_settings(ROOT_URLCONF="tours.tests"):
+            response = Client().get("/test-bad-gateway/")
+
+        self.assertEqual(response.status_code, 502)
+        self.assertEqual(
+            response.json(),
+            {"detail": "An upstream service returned an invalid response."},
+        )
+
+    def test_unexpected_error_returns_safe_json_500(self):
+        client = Client(raise_request_exception=False)
+        with override_settings(ROOT_URLCONF="tours.tests", DEBUG=False):
+            response = client.get("/test-error/")
+
+        self.assertEqual(response.status_code, 500)
+        self.assertEqual(
+            response.json(),
+            {
+                "error": {
+                    "code": "internal_server_error",
+                    "message": "An unexpected server error occurred.",
+                }
+            },
+        )
+        self.assertNotIn(
+            "This test exception must not be exposed.",
+            response.content.decode(),
+        )
 
     def test_user_registration_creates_hashed_password(self):
         response = self.client.post(
