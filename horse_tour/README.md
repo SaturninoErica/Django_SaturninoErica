@@ -74,4 +74,5 @@ python manage.py test
 Набор на базе `rest_framework.test.APITestCase` проверяет LIST/DETAIL,
 позитивные и негативные сценарии, CRUD, валидацию и обработку HTTP `404`,
 `500` и `502`. Описание всех проверок и скриншот Swagger UI:
-[`Documentation/API_Testing_Documentation.md`](Documentation/API_Testing_Documentation.md).
+[`Documentation/API_Testing_Documentation.docx`](Documentation/API_Testing_Documentation.docx)
+(Word); [исходник Markdown](Documentation/API_Testing_Documentation.md).
